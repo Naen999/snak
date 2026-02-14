@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Button Phone Snake</title>
+<style>
+body{ background:#222; display:flex; justify-content:center; align-items:center; height:100vh; font-family:Arial; }
+.phone{ width:360px; background:#987; padding:20px; border-radius:20px; }
+.screen{ 
+    background:#556; 
+    height:320px; 
+    border-radius:10px; 
+    padding:10px 15px; 
+    margin-bottom:15px; 
+    font-weight:bold; 
+    font-size:18px; 
+    color:black; 
+    overflow:hidden; 
+    display:flex; 
+    flex-direction:column; 
+    justify-content:flex-start; 
+    align-items:flex-start; 
+}
+.menu-item{ 
+    padding:6px; 
+    width:100%; 
+    text-align:left; 
+}
+.selected{ 
+    background:black; 
+    color:#9bbc0f; 
+}
+.level-container{
+    margin-top:80px; 
+    position:relative; 
+    height:40px; 
+    width:100%; 
+}
+.level-line{ 
+    width:100%; 
+    height:12px; 
+    background:#333; 
+    position:absolute; 
+    top:17px; 
+}
+.level-ball{ 
+    width:20px; 
+    height:24px; 
+    background:black; 
+    border-radius:90%; 
+    position:absolute; 
+    top:10px; 
+    transition:0.5s; 
+}
+.buttons{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+button{ padding:15px; font-size:18px; background:#444; color:white; border:none; border-radius:10px; cursor:pointer; }
+.center{ background:#0a84ff; }
+#gameCanvas{ background:#9bbc0f; display:block; margin:0 auto; border:2px solid #0f0; width:320px; height:320px; }
+</style>
+</head>
+<body>
+<div class="phone">
+    <div class="screen" id="screen"></div>
+    <div class="buttons">
+        <div></div>
+        <button id="btnUp">↑</button>
+        <div></div>
+        <button id="btnLeft">←</button>
+        <button class="center" id="btnOK">OK</button>
+        <button id="btnRight">→</button>
+        <div></div>
+        <button id="btnDown">↓</button>
+        <button id="btnExit">Exit</button>
+    </div>
+</div>
+
+<script>
+// ===== GLOBAL =====
+let menu=["New Game","Level","Game Type","High Score"];
+let selectedIndex=0;
+let currentPage="menu";
+
+let level=1;
+let gameTypeIndex=0;
+let gameTypes=["Classic","Wall","Speed","Obstacle","Custom"];
+let highScore=localStorage.getItem("snakeHighScore")||0;
+
+let customWall=false;
+let customSpeed=150;
+
+// Snake Game Variables
+let snakeGameInterval=null;
+let snakeCanvas=null;
+let snakeCtx=null;
+let snakeDir="RIGHT";
+let snake=[],food=[],obstacles=[],gameSpeed=150;
+
+// ===== BUTTONS =====
+const btnUp=document.getElementById("btnUp");
+const btnDown=document.getElementById("btnDown");
+const btnLeft=document.getElementById("btnLeft");
+const btnRight=document.getElementById("btnRight");
+const btnOK=document.getElementById("btnOK");
+const btnExit=document.getElementById("btnExit");
+
+btnUp.addEventListener("click",()=>handleInput("UP"));
+btnDown.addEventListener("click",()=>handleInput("DOWN"));
+btnLeft.addEventListener("click",()=>handleInput("LEFT"));
+btnRight.addEventListener("click",()=>handleInput("RIGHT"));
+btnOK.addEventListener("click",()=>handleInput("OK"));
+btnExit.addEventListener("click",()=>handleInput("EXIT"));
+
+// ===== INPUT HANDLER =====
+function handleInput(input){
+    if(currentPage==="menu"){
+        if(input==="UP"){ selectedIndex=(selectedIndex-1+menu.length)%menu.length; renderMenu(); }
+        if(input==="DOWN"){ selectedIndex=(selectedIndex+1)%menu.length; renderMenu(); }
+        if(input==="OK"){ select(); }
+    } else if(currentPage==="level"){
+        if(input==="LEFT"){ level=Math.max(1,level-1); updateBall(); }
+        if(input==="RIGHT"){ level=Math.min(7,level+1); updateBall(); }
+        if(input==="EXIT"){ goBack(); }
+    } else if(currentPage==="gameType"){
+        // Always allow changing type
+        if(input==="LEFT"){ gameTypeIndex=(gameTypeIndex-1+gameTypes.length)%gameTypes.length; renderGameType(); }
+        if(input==="RIGHT"){ gameTypeIndex=(gameTypeIndex+1)%gameTypes.length; renderGameType(); }
+
+        if(gameTypes[gameTypeIndex]==="Custom"){
+            if(input==="OK"){ customWall=!customWall; renderGameType(); }
+            if(input==="UP"){ customSpeed=Math.min(300,customSpeed+10); renderGameType(); }
+            if(input==="DOWN"){ customSpeed=Math.max(50,customSpeed-10); renderGameType(); }
+        }
+        if(input==="EXIT"){ goBack(); }
+    } else if(currentPage==="highScore"){ if(input==="EXIT") goBack(); }
+    else if(currentPage==="newGame"){
+        if(input==="EXIT"){ endSnakeGame(); goBack(); }
+        else if(["UP","DOWN","LEFT","RIGHT"].includes(input)){
+            changeSnakeDir(input);
+        }
+    }
+}
+
+// ===== MENU =====
+function renderMenu(){
+    currentPage="menu";
+    let html="";
+    menu.forEach((item,i)=>{ html+=`<div class="menu-item ${i===selectedIndex?"selected":""}">${i+1}. ${item}</div>`; });
+    document.getElementById("screen").innerHTML=html;
+}
+
+// ===== LEVEL =====
+function renderLevel(){
+    currentPage="level";
+    document.getElementById("screen").innerHTML=
+    `<div style="text-align:left;">Level</div>
+     <div class="level-container">
+        <div class="level-line"></div>
+        <div class="level-ball" id="ball"></div>
+     </div>
+     <div style="text-align:left; margin-top:20px;">◀ ▶ to change</div>`;
+    updateBall();
+}
+function updateBall(){
+    document.getElementById("ball").style.left=`calc(${(level-1)*(100/6)}% - 10px)`;
+}
+
+// ===== GAME TYPE =====
+function renderGameType(){
+    currentPage="gameType";
+    let html=`<div style="text-align:left;">Game Type</div><br>`;
+    gameTypes.forEach((item,i)=>{ html+=`<div class="menu-item ${i===gameTypeIndex?"selected":""}">${item}</div>`; });
+    if(gameTypes[gameTypeIndex]==="Custom"){
+        html+=`<div style="text-align:left; margin-top:10px; font-size:14px;">Wall: ${customWall?"ON":"OFF"} | Speed: ${customSpeed}</div>
+               <div style="text-align:left; font-size:12px;">OK: toggle Wall, UP/DOWN: change Speed</div>`;
+    }
+    html+=`<div style="text-align:left; margin-top:20px;">◀ ▶ to change Type</div>`;
+    document.getElementById("screen").innerHTML=html;
+}
+
+// ===== HIGH SCORE =====
+function renderHighScore(){
+    currentPage="highScore";
+    document.getElementById("screen").innerHTML=
+    `<div style="text-align:left;">High Score</div>
+     <div style="font-size:28px; text-align:left; margin-top:20px;">${highScore}</div>
+     <div style="text-align:left; margin-top:20px;">Press Exit</div>`;
+}
+
+// ===== NEW GAME =====
+function renderNewGame(){
+    currentPage="newGame";
+    document.getElementById("screen").innerHTML=`<canvas id="gameCanvas" width="320" height="320"></canvas>`;
+    startSnakeGame();
+}
+
+// ===== SELECT & BACK =====
+function select(){
+    if(currentPage==="menu"){
+        if(selectedIndex===0) renderNewGame();
+        if(selectedIndex===1) renderLevel();
+        if(selectedIndex===2) renderGameType();
+        if(selectedIndex===3) renderHighScore();
+    }
+}
+function goBack(){
+    if(snakeGameInterval) endSnakeGame();
+    renderMenu();
+}
+
+// ===== SNAKE GAME =====
+function startSnakeGame(){
+    if(snakeGameInterval) clearInterval(snakeGameInterval);
+    snakeCanvas=document.getElementById("gameCanvas");
+    snakeCtx=snakeCanvas.getContext("2d");
+
+    snake=[{x:160,y:160}];
+    snakeDir="RIGHT";
+    food=randomPosition();
+    obstacles=[];
+    if(gameTypes[gameTypeIndex]==="Obstacle") for(let i=0;i<10;i++) obstacles.push(randomPosition());
+
+    gameSpeed=(gameTypes[gameTypeIndex]==="Custom")?customSpeed:150-(level-1)*15;
+    if(gameSpeed<50) gameSpeed=50;
+
+    snakeGameInterval=setInterval(drawSnake,gameSpeed);
+}
+
+function drawSnake(){
+    // screen background
+    snakeCtx.fillStyle="#9bbc0f"; // light green screen
+    snakeCtx.fillRect(0,0,320,320);
+
+    // snake draw
+    snake.forEach((p,i)=>{
+        snakeCtx.fillStyle=i===0?"lime":"green";
+        snakeCtx.fillRect(p.x,p.y,20,20);
+    });
+
+    // food draw
+    snakeCtx.fillStyle="red";
+    snakeCtx.fillRect(food.x,food.y,20,20);
+
+    // obstacles/wall draw
+    snakeCtx.fillStyle="#222"; // dark gray wall, contrast screen
+    obstacles.forEach(o=>snakeCtx.fillRect(o.x,o.y,20,20));
+
+    let headX=snake[0].x, headY=snake[0].y;
+    if(snakeDir==="UP") headY-=20;
+    if(snakeDir==="DOWN") headY+=20;
+    if(snakeDir==="LEFT") headX-=20;
+    if(snakeDir==="RIGHT") headX+=20;
+
+    let wall=false;
+    if(gameTypes[gameTypeIndex]==="Wall") wall=true;
+    if(gameTypes[gameTypeIndex]==="Custom") wall=customWall;
+
+    if(wall && (headX<0||headY<0||headX>=320||headY>=320)){ endSnakeGame(); return; }
+    else{
+        if(headX<0) headX=300;
+        if(headY<0) headY=300;
+        if(headX>=320) headX=0;
+        if(headY>=320) headY=0;
+    }
+
+    if(headX===food.x && headY===food.y){
+        food=randomPosition();
+        if(gameTypes[gameTypeIndex]==="Speed" || (gameTypes[gameTypeIndex]==="Custom" && customSpeed>50)){
+            clearInterval(snakeGameInterval);
+            gameSpeed=Math.max(30,gameSpeed-5);
+            snakeGameInterval=setInterval(drawSnake,gameSpeed);
+        }
+    } else snake.pop();
+
+    let newHead={x:headX,y:headY};
+    if(snake.some(p=>p.x===newHead.x && p.y===newHead.y)) { endSnakeGame(); return; }
+    if((gameTypes[gameTypeIndex]==="Obstacle" || (gameTypes[gameTypeIndex]==="Custom" && customWall))
+       && obstacles.some(o=>o.x===newHead.x && o.y===newHead.y)) { endSnakeGame(); return; }
+
+    snake.unshift(newHead);
+}
+
+function endSnakeGame(){
+    clearInterval(snakeGameInterval); snakeGameInterval=null;
+    alert("Game Over!");
+    goBack();
+}
+
+function randomPosition(){ return {x:Math.floor(Math.random()*16)*20, y:Math.floor(Math.random()*16)*20}; }
+
+function changeSnakeDir(dir){ 
+    if(dir==="UP" && snakeDir!=="DOWN") snakeDir="UP";
+    if(dir==="DOWN" && snakeDir!=="UP") snakeDir="DOWN";
+    if(dir==="LEFT" && snakeDir!=="RIGHT") snakeDir="LEFT";
+    if(dir==="RIGHT" && snakeDir!=="LEFT") snakeDir="RIGHT"; 
+}
+
+renderMenu();
+</script>
+</body>
+</html>
